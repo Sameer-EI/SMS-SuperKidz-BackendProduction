@@ -1937,420 +1937,249 @@ def guardian_income_distribution_with_student(request):
 
 
 ### --------------------- Deactivation of the users [NO access to them and data still stored] --------------------------- ###
-### ------------------- As of 24 JUly at 12:00 --------------- ###   By daniyal
 from rest_framework.decorators import permission_classes
 from django.db import transaction
 from authentication.models import UserStatusLog
 from authentication.serializers import UserSerializer
 
-# @api_view(["POST"])
-# @permission_classes([RoleBasedUserManagementPermission])
-# def deactivate_user(request):
-#     deactivate_user.api_section = "deactivate_user" 
-#     try:
-#         with transaction.atomic():
-#             user_id = request.data.get("user_id")
-#             user = User.objects.all_including_inactive().get(id=user_id)
-#             if not user.is_active:
-#                 return Response({"error": "User already deactivated"})
-#             user.is_active = False
-#             user.deactivation_reason = request.data.get('reason', '')
-#             user.deactivation_date = timezone.now()
-#             user.reactivation_date = None
-#             user.save()
-            
-#             # Handle Student    (classes [clear], admission, feeRecord, document, )
-#             student = getattr(user, 'student', None)
-#             if student is not None:
-#                 student = user.student
-#                 student.is_active = False
-#                 student.save()
-#                 # Clear Student.classes and StudentYearLevel 
-#                 student.classes.clear()
-#                 # Clear StudentYearLevel (handle missing studenyearlevel_set)
-#                 try:
-#                     StudentYearLevel.objects.filter(student=student).delete()
-#                 except AttributeError:
-#                     pass  # No StudentYearLevel relationship
+@api_view(["POST"])
+@permission_classes([RoleBasedUserManagementPermission])
+def deactivate_user(request):
+    deactivate_user.api_section = "deactivate_user"
 
-#                 # Clear related Admissions
-#                 admissions = Admission.objects.filter(student=student)
-#                 for admission in admissions:
-#                     admission.is_active = False
-#                     admission.save()
-#                 # Clear related FeeRecords
-#                 fee_records = FeeRecord.objects.filter(student=student)
-#                 for fee_record in fee_records:
-#                     fee_record.is_active = False
-#                     fee_record.save()
-#                 # Clear related Documents
-#                 documents = Document.objects.filter(student=student)
-#                 for document in documents:
-#                     document.is_active = False
-#                     document.save()
-#                 # Deactivate related Addresses
-#                 addresses = Address.objects.filter(user=user)
-#                 for address in addresses:
-#                     address.is_active = False
-#                     address.save()
-#                 # Deactivate Banking Details
-#                 bank_details = BankingDetail.objects.filter(user=user)
-#                 for bank_detail in bank_details:
-#                     bank_detail.is_active = False
-#                     bank_detail.save()    
+    raw_user_ids = request.data.get("user_id")
+    user_ids = raw_user_ids if isinstance(raw_user_ids, list) else [raw_user_ids]
+    if not user_ids or user_ids == [None]:
+        return Response({"error": "user_id is required."}, status=status.HTTP_400_BAD_REQUEST)
 
-#             # Handle Guardian   (Student guardian relation [clear], address, docs)
-#             guardian = getattr(user, 'guardian_relation', None)
-#             if guardian is not None:
-#                 guardian = user.guardian_relation
-#                 guardian.is_active = False
-#                 guardian.save()
-#                 # Clear StudentGuardian connections
-#                 student_guardians = StudentGuardian.objects.filter(guardian=guardian)
-#                 for sg in student_guardians:
-#                     sg.delete()  # Clear the relationship
-#                 # Deactivate related Addresses
-#                 addresses = Address.objects.filter(user=user)
-#                 for address in addresses:
-#                     address.is_active = False
-#                     address.save()
-#                 # Clear related Documents
-#                 documents = Document.objects.filter(guardian=guardian)
-#                 for document in documents:
-#                     document.is_active = False
-#                     document.save() 
-                
-#             # Handle Teacher  (classPeriod [clear {M2M}], address, docs)
-#             teacher = getattr(user, 'teacher', None)
-#             if teacher is not None:
-#                 teacher = user.teacher
-#                 teacher.is_active = False
-#                 teacher.save()
+    reason = request.data.get("reason", "")
+    responses = []
+    for user_id in user_ids:
+        try:
+            with transaction.atomic():
+                user = User.objects.all_including_inactive().get(pk=user_id)
+                if not user.is_active:
+                    responses.append({"error": "User already deactivated", "user_id": user_id})
+                    continue
 
-#                 # Clear TeacherYearLevel connections
-#                 teacher.year_levels.clear()
-#                 # Remove teacher from ClassPeriod assignments
-#                 class_periods = ClassPeriod.objects.filter(teacher=teacher)
-#                 for cp in class_periods:
-#                     cp.teacher = None  # Set to None to remove assignment
-#                     cp.save()
-#                 ClassPeriod.objects.filter(teacher=teacher).delete()
-#                 # Deactivate related Addresses
-#                 addresses = Address.objects.filter(user=user)
-#                 for address in addresses:
-#                     address.is_active = False
-#                     address.save()
-#                 # Clear related Documents
-#                 documents = Document.objects.filter(teacher=teacher)
-#                 for document in documents:
-#                     document.is_active = False
-#                     document.save()    
-                    
+                user.is_active = False
+                user.deactivation_reason = reason
+                user.deactivation_date = now()
+                user.reactivation_date = None
+                user.save()
 
-#             # Handle OfficeStaff  ([student,teacher,admission {clear M2M}, address, docs])
-#             office_staff = getattr(user, 'office_staff', None)
-#             if office_staff is None:
-#                 # Attempt to fetch OfficeStaff directly to confirm relation
-#                 try:
-#                     office_staff = OfficeStaff.objects.get(user=user)
-#                 except OfficeStaff.DoesNotExist:
-#                     print(f"No OfficeStaff found for user {user.id} via query")
-#             else:
-#                 try:
-#                     office_staff.is_active = False
-#                     office_staff.save()
-#                     # Clear ManyToMany relationships
-#                     office_staff.student.clear()
-#                     office_staff.teacher.clear()
-#                     office_staff.admissions.clear()
-#                     # Deactivate related Addresses
-#                     addresses = Address.objects.filter(user=user)
-#                     for address in addresses:
-#                         address.is_active = False
-#                         address.save()
-#                     # Clear related Documents
-#                     documents = Document.objects.filter(office_staff=office_staff)
-#                     for document in documents:
-#                         document.is_active = False
-#                         document.save()
-#                 except Exception as e:
-#                     return Response({"error": f"Failed to deactivate OfficeStaff: {str(e)}"}, status=status.HTTP_400_BAD_REQUEST)
-            
-#             # Handle Director (if needed)
-#             director = getattr(user, 'director', None)
-#             if director is not None:
-#                 director = user.director
-#                 director.is_active = False
-#                 director.save()
-#                 # Deactivate related Addresses
-#                 addresses = Address.objects.filter(user=user)
-#                 for address in addresses:
-#                     address.is_active = False
-#                     address.save()
+                student = Student.objects.all_including_inactive().filter(user=user).first()
+                if student:
+                    student.is_active = False
+                    student.save(update_fields=["is_active"])
+                    student.classes.clear()
+                    Admission.objects.all_including_inactive().filter(student=student).update(is_active=False)
+                    Document.objects.all_including_inactive().filter(student=student).update(is_active=False)
 
-#             # log termination
-#             UserStatusLog.objects.create(user=user, status='TERMINATED', reason=user.deactivation_reason)
-#             serializer = UserSerializer(user)
-#             return Response({
-#                 "message": f"User {user.id} has been successfully terminated.",
-#                 "user_id": user.id,
-#                 "data": serializer.data})
-#     except User.DoesNotExist:
-#         return Response({"error": "User not found"})
- 
-### -------------------------------------------------------------- ###
+                guardian = Guardian.objects.all_including_inactive().filter(user=user).first()
+                if guardian:
+                    guardian.is_active = False
+                    guardian.save(update_fields=["is_active"])
+                    Document.objects.all_including_inactive().filter(guardian=guardian).update(is_active=False)
 
-# *************** Reactivation of the User *******************************************************
-# from django.core.exceptions import ObjectDoesNotExist
+                teacher = Teacher.objects.all_including_inactive().filter(user=user).first()
+                if teacher:
+                    teacher.is_active = False
+                    teacher.save(update_fields=["is_active"])
+                    teacher.year_levels.clear()
+                    ClassPeriod.objects.filter(teacher=teacher).update(teacher=None)
+                    Document.objects.all_including_inactive().filter(teacher=teacher).update(is_active=False)
 
-# @api_view(["POST"])
-# @permission_classes([RoleBasedUserManagementPermission])
-# def reactivate_user(request):
-#     reactivate_user.api_section = "reactivate_user" 
-#     try:
-#         with transaction.atomic():
-#             user_id = request.data.get("user_id")
-#             user = User.objects.all_including_inactive().get(id=user_id)
-#             if user.is_active:
-#                 return Response({"error": "User already active"})
-#             user.is_active = True
-#             user.deactivation_reason = None
-#             user.reactivation_date = timezone.now()
-#             user.save()
-            
-#             # Handle Student    ([classes {make}, studentyearlevel, studentguardian] , admission, feeRecord, document, address,
-#             # banking details )
-#             student = getattr(user, 'student', None)
-#             if student is not None:
-#                 student = user.student
-#                 student.is_active = True
-#                 student.save()
+                office_staff = OfficeStaff.objects.all_including_inactive().filter(user=user).first()
+                if office_staff:
+                    office_staff.is_active = False
+                    office_staff.save(update_fields=["is_active"])
+                    office_staff.student.clear()
+                    office_staff.teacher.clear()
+                    office_staff.admissions.clear()
+                    Document.objects.all_including_inactive().filter(
+                        office_staff=office_staff
+                    ).update(is_active=False)
 
-#                 # retrieve related Admissions
-#                 admissions = Admission.objects.all_including_inactive().filter(student=student)
-#                 for admission in admissions:
-#                     admission.is_active = True
-#                     admission.save()
-#                 # retrieve related FeeRecords
-#                 fee_records = FeeRecord.objects.all_including_inactive().filter(student=student)
-#                 for fee_record in fee_records:
-#                     fee_record.is_active = True
-#                     fee_record.save()
-#                 # retrieve related Documents
-#                 documents = Document.objects.all_including_inactive().filter(student=student)
-#                 for document in documents:
-#                     document.is_active = True
-#                     document.save()
-#                 # retrieve related Addresses
-#                 addresses = Address.objects.all_including_inactive().filter(user=user)
-#                 for address in addresses:
-#                     address.is_active = True
-#                     address.save()
-#                 # retrieve Banking Details
-#                 bank_details = BankingDetail.objects.all_including_inactive().filter(user=user)
-#                 for bank_detail in bank_details:
-#                     bank_detail.is_active = True
-#                     bank_detail.save() 
+                director = Director.objects.all_including_inactive().filter(user=user).first()
+                if director:
+                    director.is_active = False
+                    director.save(update_fields=["is_active"])
 
-                
-#                 # Create Student.classes connection
-#                 class_period_ids = request.data.get("class_period_ids", [])
-#                 if class_period_ids:
-#                     valid_class_period = ClassPeriod.objects.filter(id__in=class_period_ids)
-#                     if valid_class_period:
-#                         student.classes.set(valid_class_period)
-#                     else:
-#                         return Response({"erorr": "Invalid class period ids"})
-                    
-#                 # Create StudentYearLevel connection 
-#                 year_id = request.data.get("year_id")
-#                 level_id = request.data.get("level_id")
-                
-#                 if year_id and level_id:
-#                     try:
-#                         level = YearLevel.objects.get(id=level_id)
-#                         year = SchoolYear.objects.get(id=year_id)
-#                         StudentYearLevel.objects.update_or_create(
-#                             student = student,
-#                             defaults={"year": year, "level": level}
-#                         )
-#                     except ObjectDoesNotExist:
-#                         return Response({"error":"Invalid year level id"})
-                    
-#                 # Create StudentGuardian connections
-#                 guardian_ids = request.data.get("guardian_ids", [])
-#                 if guardian_ids:
-#                     valid_guardians = Guardian.objects.filter(id__in=guardian_ids, is_active=True)
-#                     if valid_guardians.exists():
-#                         guardian_type_id = request.data.get("guardian_type_id")
-#                         try:
-#                             guardian_type = GuardianType.objects.get(id=guardian_type_id) if guardian_type_id else GuardianType.objects.get(name="Parent")
-#                             for guardian in valid_guardians:
-#                                 StudentGuardian.objects.update_or_create(
-#                                     student=student,
-#                                     guardian=guardian,
-#                                     defaults={'guardian_type': guardian_type}
-#                                 )
-#                         except ObjectDoesNotExist:
-#                             return Response({"error": "Invalid or inactive GuardianType ID provided"}, status=status.HTTP_400_BAD_REQUEST)
-#                     else:
-#                         return Response({"error": "No valid or active Guardian IDs provided"}, status=status.HTTP_400_BAD_REQUEST)
-                    
+                Address.objects.all_including_inactive().filter(user=user).update(is_active=False)
+                BankingDetail.objects.all_including_inactive().filter(user=user).update(is_active=False)
+                UserStatusLog.objects.create(user=user, status="TERMINATED", reason=reason)
 
-#             # Handle Guardian   (Student guardian relation [make], address, docs)
-#             guardian = getattr(user, 'guardian_relation', None)
-#             if guardian is not None:
-#                 guardian = user.guardian_relation
-#                 guardian.is_active = True
-#                 guardian.save()
+                responses.append({
+                    "message": f"User {user.id} has been successfully deactivated.",
+                    "user_id": user.id,
+                    "data": UserSerializer(user).data,
+                })
+        except User.DoesNotExist:
+            responses.append({"error": "User not found", "user_id": user_id})
 
-#                 # update StudentGuardian connections
-#                 student_ids = request.data.get("student_ids", [])
-#                 if student_ids:
-#                     valid_students = Student.objects.filter(id__in=student_ids, is_active=True)
-#                     if valid_students.exists():
-#                         guardian_type_id = request.data.get("guardian_type_id")
-#                         try:
-#                             guardian_type = GuardianType.objects.get(id=guardian_type_id) if guardian_type_id else GuardianType.objects.get(name="Parent")  
-#                             for student in valid_students:
-#                                 StudentGuardian.objects.update_or_create(
-#                                     student=student,
-#                                     guardian=guardian,
-#                                     defaults={'guardian_type': guardian_type}
-#                                 )
-#                         except ObjectDoesNotExist:
-#                             return Response({"error": "Invalid or inactive GuardianType ID provided"})
-#                     else:
-#                         return Response({"error": "No valid or active Student IDs provided"})
-                
-#                 # retrieve related Addresses
-#                 addresses = Address.objects.all_including_inactive().filter(user=user)
-#                 for address in addresses:
-#                     address.is_active = True
-#                     address.save()
-#                 # retrieve related Documents
-#                 documents = Document.objects.all_including_inactive().filter(guardian=guardian)
-#                 for document in documents:
-#                     document.is_active = True
-#                     document.save() 
-                
-#             # Handle Teacher  (classPeriod [create {M2M}], teacheryearlevel, address, docs)
-#             teacher = getattr(user, 'teacher', None)
-#             if teacher is not None:
-#                 teacher = user.teacher
-#                 teacher.is_active = True
-#                 teacher.save()
+    if not isinstance(raw_user_ids, list) and len(responses) == 1:
+        response_status = status.HTTP_404_NOT_FOUND if "error" in responses[0] and responses[0]["error"] == "User not found" else status.HTTP_200_OK
+        return Response(responses[0], status=response_status)
+    return Response(responses, status=status.HTTP_200_OK)
 
-#                 # Assign teacher from ClassPeriod assignments
-#                 class_period_ids = request.data.get("class_period_ids", [])
-#                 if class_period_ids:
-#                     valid_class_periods = ClassPeriod.objects.filter(id__in=class_period_ids)
-#                     if valid_class_periods.exists():
-#                         for class_period in valid_class_periods:
-#                             class_period.teacher = teacher
-#                             class_period.save()
-#                     else:
-#                         return Response({"error": "No valid or active ClassPeriod IDs provided"})
 
-#                 # Teacher year level reassigning
-#                 year_level_id = request.data.get("year_level_id", [])
-#                 if year_level_id:
-#                     valid_year_levels = YearLevel.objects.filter(id=year_level_id)
-#                     if valid_year_levels.exists():
-#                         teacher.year_levels.set(valid_year_levels)
-#                     else:
-#                         return Response({"error": "No valid or active YearLevel IDs provided"}, status=status.HTTP_400_BAD_REQUEST)
+@api_view(["POST"])
+@permission_classes([RoleBasedUserManagementPermission])
+def reactivate_user(request):
+    reactivate_user.api_section = "reactivate_user"
 
-#                 # retrieve related Addresses
-#                 addresses = Address.objects.all_including_inactive().filter(user=user)
-#                 for address in addresses:
-#                     address.is_active = True
-#                     address.save()
-#                 # retrieve related Documents
-#                 documents = Document.objects.all_including_inactive().filter(teacher=teacher)
-#                 for document in documents:
-#                     document.is_active = True
-#                     document.save()    
-                    
+    raw_user_ids = request.data.get("user_id")
+    user_ids = raw_user_ids if isinstance(raw_user_ids, list) else [raw_user_ids]
+    if not user_ids or user_ids == [None]:
+        return Response({"error": "user_id is required."}, status=status.HTTP_400_BAD_REQUEST)
 
-#             # Handle OfficeStaff  ([student,teacher,admisson {clear M2M}, address, docs])
-#             office_staff = getattr(user, 'office_staff', None)
-#             if office_staff is not None:
-#                 office_staff = user.office_staff
-#                 office_staff.is_active = True
-#                 office_staff.save()
+    responses = []
+    for user_id in user_ids:
+        try:
+            with transaction.atomic():
+                user = User.objects.all_including_inactive().get(pk=user_id)
+                if user.is_active:
+                    responses.append({"error": "User already active", "user_id": user_id})
+                    continue
 
-#                 # # Create ManyToMany relationships
-#                 #  Student connection
-#                 student_ids = request.data.get("student_ids", [])
-#                 if student_ids:
-#                     valid_students = Student.objects.filter(id__in=student_ids, is_active=True)
-#                     if valid_students.exists():
-#                         office_staff.student.set(valid_students)
-#                     else:
-#                         return Response({"error": "No valid or active Student IDs provided"})
+                user.is_active = True
+                user.deactivation_reason = None
+                user.reactivation_date = now()
+                user.save()
 
-#                 # Teacher connection
-#                 teacher_ids  = request.data.get("teacher_ids", [])
-#                 if teacher_ids:
-#                     valid_teachers = Teacher.objects.filter(id__in=teacher_ids, is_active=True)
-#                     if valid_teachers.exists():
-#                         office_staff.teacher.set(valid_teachers)
-#                     else:
-#                         return Response({"error": "No valid or active Teacher IDs provided"})
+                student = Student.objects.all_including_inactive().filter(user=user).first()
+                if student:
+                    student.is_active = True
+                    student.save(update_fields=["is_active"])
+                    Admission.objects.all_including_inactive().filter(student=student).update(is_active=True)
+                    Document.objects.all_including_inactive().filter(student=student).update(is_active=True)
+                    class_period_ids = request.data.get("class_period_ids", [])
+                    if class_period_ids:
+                        class_periods = ClassPeriod.objects.filter(id__in=class_period_ids)
+                        if class_periods.count() != len(set(class_period_ids)):
+                            raise ValidationError({"class_period_ids": "One or more IDs are invalid."})
+                        student.classes.set(class_periods)
 
-#                 # Admission connection
-#                 admission_ids = request.data.get("admission_ids", [])
-#                 if admission_ids:
-#                     valid_admissions = Admission.objects.filter(id__in=admission_ids, is_active=True)
-#                     if valid_admissions.exists():
-#                         office_staff.admissions.set(valid_admissions)
-#                     else:
-#                         return Response({"error":"No valid or active Admission IDs provided"})
-                    
+                    year_id = request.data.get("year_id")
+                    level_id = request.data.get("level_id")
+                    if year_id or level_id:
+                        if not year_id or not level_id:
+                            raise ValidationError({"year_id": "Both year_id and level_id are required."})
+                        year = SchoolYear.objects.filter(pk=year_id).first()
+                        level = YearLevel.objects.filter(pk=level_id).first()
+                        if not year or not level:
+                            raise ValidationError({"year_id": "The provided year_id or level_id is invalid."})
+                        StudentYearLevel.objects.get_or_create(
+                            student=student, year=year, level=level
+                        )
 
-#                 # retrieve related Addresses
-#                 addresses = Address.objects.all_including_inactive().filter(user=user)
-#                 for address in addresses:
-#                     address.is_active = True
-#                     address.save()
-#                 # retrieve related Documents
-#                 documents = Document.objects.all_including_inactive().filter(office_staff=office_staff)
-#                 for document in documents:
-#                     document.is_active = True
-#                     document.save() 
+                guardian = Guardian.objects.all_including_inactive().filter(user=user).first()
+                if guardian:
+                    guardian.is_active = True
+                    guardian.save(update_fields=["is_active"])
+                    Document.objects.all_including_inactive().filter(guardian=guardian).update(is_active=True)
+                    student_ids = request.data.get("student_ids", [])
+                    if student_ids:
+                        students = Student.objects.filter(id__in=student_ids, is_active=True)
+                        if students.count() != len(set(student_ids)):
+                            raise ValidationError({"student_ids": "One or more IDs are invalid or inactive."})
+                        guardian_type_id = request.data.get("guardian_type_id")
+                        if not guardian_type_id:
+                            raise ValidationError({"guardian_type_id": "This field is required with student_ids."})
+                        guardian_type = GuardianType.objects.filter(pk=guardian_type_id).first()
+                        if not guardian_type:
+                            raise ValidationError({"guardian_type_id": "The provided ID is invalid."})
+                        for related_student in students:
+                            StudentGuardian.objects.update_or_create(
+                                student=related_student,
+                                guardian=guardian,
+                                defaults={"guardian_type": guardian_type},
+                            )
 
-            
-#             # Handle Director (if needed)
-#             director = getattr(user, 'director', None)
-#             if director is not None:
-#                 director = user.director
-#                 director.is_active = True
-#                 director.save()
-#                 # Deactivate related Addresses
-#                 addresses = Address.objects.all_including_inactive().filter(user=user)
-#                 for address in addresses:
-#                     address.is_active = True
-#                     address.save()
+                teacher = Teacher.objects.all_including_inactive().filter(user=user).first()
+                if teacher:
+                    teacher.is_active = True
+                    teacher.save(update_fields=["is_active"])
+                    Document.objects.all_including_inactive().filter(teacher=teacher).update(is_active=True)
+                    class_period_ids = request.data.get("class_period_ids", [])
+                    if class_period_ids:
+                        class_periods = ClassPeriod.objects.filter(id__in=class_period_ids)
+                        if class_periods.count() != len(set(class_period_ids)):
+                            raise ValidationError({"class_period_ids": "One or more IDs are invalid."})
+                        class_periods.update(teacher=teacher)
+                    year_level_ids = request.data.get(
+                        "year_level_ids",
+                        request.data.get("year_level_id", []),
+                    )
+                    if year_level_ids:
+                        if not isinstance(year_level_ids, list):
+                            year_level_ids = [year_level_ids]
+                        year_levels = YearLevel.objects.filter(id__in=year_level_ids)
+                        if year_levels.count() != len(set(year_level_ids)):
+                            raise ValidationError({"year_level_ids": "One or more IDs are invalid."})
+                        teacher.year_levels.set(year_levels)
 
-#             # log termination
-#             UserStatusLog.objects.create(user=user, status='ACTIVATED', reason=user.deactivation_reason)
-#             serializer = UserSerializer(user)
-#             return Response({
-#                 "message": f"User {user.id} has been successfully reactivated.",
-#                 "user_id": user.id,
-#                 "data": serializer.data})
-#     except User.DoesNotExist:
-#         return Response({"error": "User not found"})
-    
-### -------------------------------------------------------------- ###
-# *************** List of the Deactivated *******************************************************
+                office_staff = OfficeStaff.objects.all_including_inactive().filter(user=user).first()
+                if office_staff:
+                    office_staff.is_active = True
+                    office_staff.save(update_fields=["is_active"])
+                    Document.objects.all_including_inactive().filter(
+                        office_staff=office_staff
+                    ).update(is_active=True)
+                    for field_name, relation in (
+                        ("student_ids", office_staff.student),
+                        ("teacher_ids", office_staff.teacher),
+                        ("admission_ids", office_staff.admissions),
+                    ):
+                        object_ids = request.data.get(field_name, [])
+                        if object_ids:
+                            related_objects = relation.model.objects.filter(
+                                id__in=object_ids, is_active=True
+                            )
+                            if related_objects.count() != len(set(object_ids)):
+                                raise ValidationError({field_name: "One or more IDs are invalid or inactive."})
+                            relation.set(related_objects)
+
+                director = Director.objects.all_including_inactive().filter(user=user).first()
+                if director:
+                    director.is_active = True
+                    director.save(update_fields=["is_active"])
+
+                Address.objects.all_including_inactive().filter(user=user).update(is_active=True)
+                BankingDetail.objects.all_including_inactive().filter(user=user).update(is_active=True)
+                UserStatusLog.objects.create(user=user, status="REACTIVATED", reason="")
+
+                responses.append({
+                    "message": f"User {user.id} has been successfully reactivated.",
+                    "user_id": user.id,
+                    "data": UserSerializer(user).data,
+                })
+        except User.DoesNotExist:
+            responses.append({"error": "User not found", "user_id": user_id})
+        except ValidationError as error:
+            responses.append({"error": error.detail, "user_id": user_id})
+
+    if not isinstance(raw_user_ids, list) and len(responses) == 1:
+        if responses[0].get("error") == "User not found":
+            response_status = status.HTTP_404_NOT_FOUND
+        elif "error" in responses[0]:
+            response_status = status.HTTP_400_BAD_REQUEST
+        else:
+            response_status = status.HTTP_200_OK
+        return Response(responses[0], status=response_status)
+    return Response(responses, status=status.HTTP_200_OK)
+
 
 @api_view(["GET"])
+@permission_classes([RoleBasedUserManagementPermission])
 def list_inactive_users(request):
     users = User.objects.all_including_inactive().filter(is_active=False)
-    serializer = UserSerializer(users, many=True)
-    return Response(serializer.data)
+    data = UserSerializer(users, many=True).data
+    for item, user in zip(data, users):
+        role = user.role.first()
+        item["role"] = {"id": role.id, "name": role.name} if role else None
+    return Response(data)
 
 
 #--------------------- Exam Module 
@@ -2430,46 +2259,6 @@ class ExamTypeView(viewsets.ModelViewSet):
     serializer_class = ExamTypeSerializer
     permission_classes = [IsAuthenticated, RoleBasedExamPermission]
     api_section = 'exam_type'
-
-    # @action(detail=False, methods=["get"], url_path="get_examtype")
-    # def get_examtypes(self, request):
-    #     exam_types = self.get_queryset()
-    #     serializer = self.get_serializer(exam_types, many=True)
-    #     return Response(serializer.data)
-
-    # @action(detail=False, methods=["post"], url_path="create_examtype")
-    # def create_examtype(self, request):
-    #     name = request.data.get("name")
-    #     if not name:
-    #         return Response({"error": "Name is required."}, status=400)
-
-    #     exam_type, created = ExamType.objects.get_or_create(name=name)
-    #     serializer = self.get_serializer(exam_type)
-    #     message = "Exam type created successfully." if created else "Exam type already exists."
-    #     return Response({"message": message, "data": serializer.data}, status=201 if created else 200)
-
-    # @action(detail=False, methods=["put"], url_path="update_examtype")
-    # def update_examtype(self, request):
-    #     try:
-    #         exam_type = ExamType.objects.get(id=request.data.get("id"))
-    #     except ExamType.DoesNotExist:
-    #         return Response({"error": "ExamType not found"}, status=404)
-
-    #     serializer = self.get_serializer(exam_type, data=request.data, partial=True)
-    #     if serializer.is_valid():
-    #         serializer.save()
-    #         return Response({"message": "Exam type updated successfully", "data": serializer.data})
-    #     return Response(serializer.errors, status=400)
-
-    # @action(detail=False, methods=["delete"], url_path="delete_examtype")
-    # def delete_examtype(self, request):
-    #     try:
-    #         exam_type = ExamType.objects.get(id=request.data.get("id"))
-    #         exam_type.delete()
-    #         return Response({"message": "ExamType deleted successfully."})
-    #     except ExamType.DoesNotExist:
-    #         return Response({"error": "ExamType not found"}, status=404)
-
 
 
 class ExamPaperView(viewsets.ModelViewSet):
@@ -6350,88 +6139,6 @@ class AppliedFeeDiscountViewSet(viewsets.ModelViewSet):
             "excess_carried_forward": float(excess_carried_forward),
         }, status=200)
 
-
-
-# class DefaulterNotifyView(APIView):
-#     def get(self, request):
-#         year_level_id = request.query_params.get("year_level")
-#         section = request.query_params.get("section")
-
-#         # Filter class + section
-#         admissions = Admission.objects.filter(is_active=True)
-
-#         if year_level_id:
-#             admissions = admissions.filter(year_level_id=year_level_id)
-
-#         if section:
-#             admissions = admissions.filter(class_section=section)
-
-#         # Fetch students belonging to filtered admissions
-#         student_year_ids = admissions.values_list("student__id", flat=True)
-#         student_year_levels = StudentYearLevel.objects.filter(student_id__in=student_year_ids)
-
-#         today = timezone.now().date()
-#         three_months_before = today.replace(
-#             year=today.year if today.month > 3 else today.year - 1,
-#             month=(today.month - 3) if today.month > 3 else (12 - (3 - today.month)),
-#         )
-
-#         defaulters = []
-
-#         for sy in student_year_levels:
-#             fees = StudentFee.objects.filter(student_year=sy)
-
-#             # Unpaid for last 3 months
-#             unpaid_last_3 = fees.filter(
-#                 month__gte=three_months_before.month,
-#                 month__lte=today.month,
-#                 status__in=["pending", "partial"]
-#             ).exists()
-
-#             # Any remaining dues
-#             has_due = fees.filter(due_amount__gt=0).exists()
-
-#             if unpaid_last_3 or has_due:
-#                 defaulters.append(sy)
-
-#         # Send email one-by-one (load-friendly)
-#         for d in defaulters:
-#             user = d.student.user
-#             email = user.email
-
-#             if email:
-#                 # Fetch unpaid dues for that student
-#                 unpaid_fees = StudentFee.objects.filter(
-#                     student_year=d,
-#                     status__in=["pending", "partial"],
-#                     due_amount__gt=0
-#                 )
-
-#                 # Build fee details lines
-#                 fee_lines = ""
-#                 for fee in unpaid_fees:
-#                     fee_lines += f"- {fee.fee_structure.fee_type}: ₹{fee.due_amount}\n"
-
-#                 # Final email message
-#                 subject = "Fee Due Notice"
-
-#                 message = (
-#                     f"Dear {user.first_name},\n\n"
-#                     f"You have pending school fees. Here are the details:\n\n"
-#                     f"{fee_lines}\n"
-#                     f"Please clear your dues as soon as possible.\n\n"
-#                     f"Thank you."
-#                 )
-
-#                 send_email_notification(email, subject, message)
-
-#         return Response(
-#             {
-#                 "message": "Email notification sent to all defaulters.",
-#                 "defaulters_count": len(defaulters),
-#             },
-#             status=status.HTTP_200_OK,
-#         )
 
 class DefaulterNotifyView(APIView):
     def get(self, request):

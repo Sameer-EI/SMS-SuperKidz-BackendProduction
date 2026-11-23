@@ -89,8 +89,8 @@ urlpatterns = [
     # path('income-distribution-dashboard-student/', guardian_income_distribution_with_student, name='guardian-income-distribution-student'), 
     path("fee-dashboard/", fee_dashboard, name="fee-dashboard-summary"),    # complete dashboard
     # Termination process api below
-    # path("deactivate-user/", deactivate_user, name="deactivate-user"),
-    # path("reactivate-user/", reactivate_user, name="reactivate-user"),
+    path("deactivate-user/", deactivate_user, name="deactivate-user"),
+    path("reactivate-user/", reactivate_user, name="reactivate-user"),
     path("inactive-user/", list_inactive_users, name="inactive-user"),
     path("notify-defaulters/", DefaulterNotifyView.as_view(), name="notify-defaulters"),
     path("student-fee-dashboard/", student_fee_dashboard, name="student-fee-dashboard-summary"),
